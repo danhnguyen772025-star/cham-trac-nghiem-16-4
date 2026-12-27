@@ -799,24 +799,6 @@ Trả về DUY NHẤT JSON hợp lệ, không giải thích:
   "p1": ["A","B",... đủ 16 phần tử, ô trống ghi ""],
   "p2": [["Đ","S","",""], ["","","",""], ["","","",""], ["","","",""]]
 }`;
-Chỉ đọc các ô ĐÃ TÔ ĐẬM (bỏ qua ô trống hoặc gạch xóa).
-Trả về DUY NHẤT JSON hợp lệ, không giải thích:
-{
-  "sbd": "chuỗi số hoặc rỗng",
-  "code": "mã đề 4 chữ số hoặc rỗng",
-  "essay": 0,
-  "p1": ["A","B",... đủ 16 phần tử, ô trống ghi ""],
-  "p2": [["Đ","S","",""], ["","","",""], ["","","",""], ["","","",""]]
-}`;
-Chỉ đọc các ô ĐÃ TÔ ĐẬM (bỏ qua ô trống hoặc gạch xóa).
-Trả về DUY NHẤT JSON hợp lệ, không giải thích:
-{
-  "sbd": "chuỗi số hoặc rỗng",
-  "code": "mã đề 4 chữ số hoặc rỗng",
-  "essay": 0,
-  "p1": ["A","B",... đủ 16 phần tử, ô trống ghi ""],
-  "p2": [["Đ","S","",""], ["","","",""], ["","","",""], ["","","",""]]
-}`;
     const model = 'gemini-2.5-flash';
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(settings.geminiKey)}`;
     const resp = await fetch(url, {
@@ -848,6 +830,31 @@ Trả về DUY NHẤT JSON hợp lệ, không giải thích:
 
     const jsonStr = rawText.replace(/```json|```/g, '').trim();
     const parsed = JSON.parse(jsonStr);
+    const normalizeCode = (raw) => String(raw ?? '').replace(/\D/g, '').trim();
+const detectedCode = normalizeCode(parsed?.code);
+const keyMap = (typeof answerKeys === 'object' && answerKeys) ? answerKeys : {};
+const matchedKey =
+  Object.prototype.hasOwnProperty.call(keyMap, detectedCode)
+    ? detectedCode
+    : Object.keys(keyMap).find(
+        (k) =>
+          normalizeCode(k) === detectedCode ||
+          (detectedCode !== '' && Number(normalizeCode(k)) === Number(detectedCode))
+      );
+
+const codeEl = document.getElementById('stuCode');
+if (matchedKey) {
+  if (codeEl) {
+    codeEl.value = matchedKey;
+    codeEl.dispatchEvent(new Event('change'));
+  }
+} else if (typeof toast === 'function') {
+  toast(
+    detectedCode
+      ? `Mã đề ${detectedCode} chưa có trong bảng đáp án`
+      : 'Không nhận diện được mã đề trên phiếu'
+  );
+}
     const normP1 = (parsed.p1 || []).slice(0, 16).map(v => {
   const s = String(v || '').trim().toUpperCase();
   return ['A', 'B', 'C', 'D'].includes(s) ? s : '';
