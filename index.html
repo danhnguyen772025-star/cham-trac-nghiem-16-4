@@ -775,63 +775,74 @@
   }
 
   // --- GEMINI AI READ (OPTIONAL) ---
-  async function readWithGemini() {
-    if (!settings.geminiKey) {
-      toast('Chưa nhập Gemini API Key ở tab Cài đặt');
-      return;
-    }
-    if (!capturedDataUrl) {
-      toast('Vui lòng chụp hoặc chọn ảnh bài làm trước');
-      return;
-    }
-    const btn = document.getElementById('btnAIRead');
-    btn.disabled = true;
-    btn.textContent = '⏳ Đang đọc phiếu bằng AI...';
-    try {
-      const base64 = capturedDataUrl.split(',')[1];
-      const prompt = `Đây là ảnh PHIẾU TRẢ LỜI TRẮC NGHIỆM gồm:
-- 7. Số báo danh (sbd)
-- 8. Mã đề (code)
-- 9. Điểm tự luận (essay) nếu có ghi
-- PHẦN I: 16 câu (A/B/C/D)
-- PHẦN II: 4 câu Đúng/Sai, mỗi câu 4 ý a,b,c,d (Đ/S).
-Hãy đọc các ô học sinh tô/khoanh và trả về DUY NHẤT JSON hợp lệ theo mẫu:
-{"sbd":"","code":"","essay":0,"p1":["A","",...16 phần tử],"p2":[["Đ","S","Đ","S"],...4 mảng mỗi mảng 4 phần tử]}. Không thêm giải thích.`;
-
-      const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(settings.geminiKey)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{
-            parts: [
-              { text: prompt },
-              { inline_data: { mime_type: 'image/jpeg', data: base64 } }
-            ]
-          }]
-        })
-      });
-      const data = await resp.json();
-      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-      const jsonStr = rawText.replace(/```json|```/g, '').trim();
-      const parsed = JSON.parse(jsonStr);
-
-      if (parsed.sbd) document.getElementById('stuSBD').value = parsed.sbd;
-      if (parsed.code && answerKeys[parsed.code]) document.getElementById('stuCode').value = parsed.code;
-      if (typeof parsed.essay === 'number') document.getElementById('stuEssay').value = parsed.essay;
-      if (Array.isArray(parsed.p1) && parsed.p1.length === 16) currentStu.p1 = parsed.p1.map(x => (x||'').toUpperCase());
-      if (Array.isArray(parsed.p2) && parsed.p2.length === 4) currentStu.p2 = parsed.p2;
-
-      renderScanGrids();
-      recalcScore();
-      toast('Đã đọc phiếu bằng AI! Hãy rà lại.');
-    } catch (err) {
-      alert('Không đọc được tự động: ' + err.message);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = '✨ Tự động đọc bài bằng Gemini AI (cần API Key)';
-    }
+ async function readWithGemini() {
+  if (!settings.geminiKey) {
+    toast('Chưa nhập Gemini API Key ở tab Cài đặt');
+    return;
   }
+  if (!capturedDataUrl) {
+    toast('Vui lòng chụp hoặc chọn ảnh bài làm trước');
+    return;
+  }
+  const btn = document.getElementById('btnAIRead');
+  btn.disabled = true;
+  btn.textContent = '⏳ Đang đọc phiếu bằng AI...';
+  try {
+    const base64 = capturedDataUrl.split(',')[1];
+    const prompt = `Đọc ảnh PHIẾU TRẢ LỜI TRẮC NGHIỆM (SBD, Mã đề, Điểm tự luận, PHẦN I: 16 câu A/B/C/D, PHẦN II: 4 câu Đúng/Sai mỗi câu 4 ý a,b,c,d là Đ/S). Trả về JSON đúng cấu trúc: {"sbd":"","code":"","essay":0,"p1":["",""],"p2":[["","","",""],["","","",""],["","","",""],["","","",""]]}.`;
 
+    const model = 'gemini-2.5-flash';
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(settings.geminiKey)}`;
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{
+          parts: [
+            { text: prompt },
+            { inline_data: { mime_type: 'image/jpeg', data: base64 } }
+          ]
+        }],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          maxOutputTokens: 2048
+        }
+      })
+    });
+
+    const data = await resp.json();
+    if (!resp.ok || data.error) {
+      throw new Error(data.error?.message || `HTTP ${resp.status}`);
+    }
+
+    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    if (!rawText.trim()) {
+      throw new Error('AI trả về nội dung rỗng (kiểm tra lại ảnh hoặc quota).');
+    }
+
+    const jsonStr = rawText.replace(/```json|```/g, '').trim();
+    const parsed = JSON.parse(jsonStr);
+
+    if (parsed.sbd) document.getElementById('stuSBD').value = parsed.sbd;
+    if (parsed.code && answerKeys[parsed.code]) document.getElementById('stuCode').value = parsed.code;
+    if (typeof parsed.essay === 'number') document.getElementById('stuEssay').value = parsed.essay;
+    if (Array.isArray(parsed.p1) && parsed.p1.length === 16) {
+      currentStu.p1 = parsed.p1.map(x => String(x || '').toUpperCase());
+    }
+    if (Array.isArray(parsed.p2) && parsed.p2.length === 4) {
+      currentStu.p2 = parsed.p2.map(q => Array.isArray(q) ? q.slice(0, 4) : ['', '', '', '']);
+    }
+
+    renderScanGrids();
+    recalcScore();
+    toast('Đã đọc phiếu bằng AI! Hãy rà lại.');
+  } catch (err) {
+    alert('Không đọc được tự động: ' + err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '✨ Tự động đọc bài bằng Gemini AI (cần API Key)';
+  }
+}
   // --- CODE SELECTORS ---
   function refreshCodeSelects() {
     const codes = Object.keys(answerKeys);
