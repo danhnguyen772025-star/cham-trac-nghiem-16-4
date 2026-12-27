@@ -789,8 +789,34 @@
   btn.textContent = '⏳ Đang đọc phiếu bằng AI...';
   try {
     const base64 = capturedDataUrl.split(',')[1];
-    const prompt = `Đọc ảnh PHIẾU TRẢ LỜI TRẮC NGHIỆM (SBD, Mã đề, Điểm tự luận, PHẦN I: 16 câu A/B/C/D, PHẦN II: 4 câu Đúng/Sai mỗi câu 4 ý a,b,c,d là Đ/S). Trả về JSON đúng cấu trúc: {"sbd":"","code":"","essay":0,"p1":["",""],"p2":[["","","",""],["","","",""],["","","",""],["","","",""]]}.`;
-
+const prompt = `Bạn là bộ đọc phiếu trắc nghiệm theo CV 7991 (16 câu Phần I A/B/C/D, 4 câu Phần II mỗi câu 4 ý a,b,c,d là Đ/S).
+Chỉ đọc các ô ĐÃ TÔ ĐẬM (bỏ qua ô trống hoặc gạch xóa).
+Trả về DUY NHẤT JSON hợp lệ, không giải thích:
+{
+  "sbd": "chuỗi số hoặc rỗng",
+  "code": "mã đề 4 chữ số hoặc rỗng",
+  "essay": 0,
+  "p1": ["A","B",... đủ 16 phần tử, ô trống ghi ""],
+  "p2": [["Đ","S","",""], ["","","",""], ["","","",""], ["","","",""]]
+}`;
+Chỉ đọc các ô ĐÃ TÔ ĐẬM (bỏ qua ô trống hoặc gạch xóa).
+Trả về DUY NHẤT JSON hợp lệ, không giải thích:
+{
+  "sbd": "chuỗi số hoặc rỗng",
+  "code": "mã đề 4 chữ số hoặc rỗng",
+  "essay": 0,
+  "p1": ["A","B",... đủ 16 phần tử, ô trống ghi ""],
+  "p2": [["Đ","S","",""], ["","","",""], ["","","",""], ["","","",""]]
+}`;
+Chỉ đọc các ô ĐÃ TÔ ĐẬM (bỏ qua ô trống hoặc gạch xóa).
+Trả về DUY NHẤT JSON hợp lệ, không giải thích:
+{
+  "sbd": "chuỗi số hoặc rỗng",
+  "code": "mã đề 4 chữ số hoặc rỗng",
+  "essay": 0,
+  "p1": ["A","B",... đủ 16 phần tử, ô trống ghi ""],
+  "p2": [["Đ","S","",""], ["","","",""], ["","","",""], ["","","",""]]
+}`;
     const model = 'gemini-2.5-flash';
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(settings.geminiKey)}`;
     const resp = await fetch(url, {
@@ -822,6 +848,24 @@
 
     const jsonStr = rawText.replace(/```json|```/g, '').trim();
     const parsed = JSON.parse(jsonStr);
+    const normP1 = (parsed.p1 || []).slice(0, 16).map(v => {
+  const s = String(v || '').trim().toUpperCase();
+  return ['A', 'B', 'C', 'D'].includes(s) ? s : '';
+});
+while (normP1.length < 16) normP1.push('');
+
+const normP2 = Array.from({ length: 4 }, (_, i) => {
+  const row = Array.isArray(parsed.p2?.[i]) ? parsed.p2[i] : [];
+  return Array.from({ length: 4 }, (__, j) => {
+    const s = String(row[j] || '').trim().toUpperCase();
+    if (s === 'Đ' || s === 'D' || s === 'TRUE') return 'Đ';
+    if (s === 'S' || s === 'FALSE') return 'S';
+    return '';
+  });
+});
+
+currentStu.p1 = normP1;
+currentStu.p2 = normP2;
 
     if (parsed.sbd) document.getElementById('stuSBD').value = parsed.sbd;
     if (parsed.code && answerKeys[parsed.code]) document.getElementById('stuCode').value = parsed.code;
